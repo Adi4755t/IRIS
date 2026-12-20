@@ -1,0 +1,15 @@
+global:
+  resolve_timeout: 2m
+
+route:
+  receiver: iris-webhook
+  group_by: ["alertname", "instance"]
+  group_wait: 5s
+  group_interval: 15s
+  repeat_interval: 1h
+
+receivers:
+  - name: iris-webhook
+    webhook_configs:
+      - url: http://iris:3000/api/webhooks/alertmanager
+        send_resolved: true

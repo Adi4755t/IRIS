@@ -1,0 +1,38 @@
+groups:
+  - name: iris-website-alerts
+    rules:
+      - alert: WebsiteUnavailable
+        expr: probe_success == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Website probe failed"
+          description: "IRIS could not successfully probe {{ $labels.instance }}."
+
+      - alert: WebsiteSlow
+        expr: probe_duration_seconds > 2
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Website response is slow"
+          description: "{{ $labels.instance }} took {{ $value }} seconds to respond."
+
+      - alert: WebsiteHttpError
+        expr: probe_http_status_code >= 400
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Website returned an HTTP error"
+          description: "{{ $labels.instance }} returned HTTP {{ $value }}."
+
+      - alert: WebsiteCertificateExpiring
+        expr: (probe_ssl_earliest_cert_expiry - time()) / 86400 < 14
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "TLS certificate expires soon"
+          description: "Certificate for {{ $labels.instance }} expires in fewer than 14 days."

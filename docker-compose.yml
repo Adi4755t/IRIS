@@ -1,0 +1,98 @@
+services:
+  iris:
+    build: ./iris
+    container_name: iris-external
+    ports:
+      - "3000:3000"
+    volumes:
+      - iris-data:/data
+      - prometheus-targets:/etc/prometheus/targets
+    environment:
+      PORT: 3000
+      DATA_FILE: /data/iris.json
+      TARGET_FILE: /etc/prometheus/targets/websites.json
+      PROMETHEUS_URL: http://prometheus:9090
+      DATABASE_URL: postgres://iris:iris_dev_password@postgres:5432/iris
+      REDIS_URL: redis://redis:6379
+      # Optional: add an LLM key to enable LLM-assisted analysis. The pipeline works without it.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      prometheus:
+        condition: service_started
+    networks: [iris-net]
+
+  blackbox-exporter:
+    image: prom/blackbox-exporter:v0.25.0
+    container_name: iris-blackbox
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    volumes:
+      - ./prometheus/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+    ports: ["9115:9115"]
+    networks: [iris-net]
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: iris-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-lifecycle
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-targets:/etc/prometheus/targets:ro
+      - prometheus-data:/prometheus
+    ports: ["9090:9090"]
+    depends_on: [blackbox-exporter]
+    networks: [iris-net]
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: iris-alertmanager
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml"]
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports: ["9093:9093"]
+    depends_on: [iris]
+    networks: [iris-net]
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: iris-postgres
+    environment:
+      POSTGRES_DB: iris
+      POSTGRES_USER: iris
+      POSTGRES_PASSWORD: iris_dev_password
+    volumes: [postgres-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U iris -d iris"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [iris-net]
+
+  redis:
+    image: redis:7-alpine
+    container_name: iris-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redis-data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [iris-net]
+
+volumes:
+  iris-data:
+  prometheus-targets:
+  prometheus-data:
+  postgres-data:
+  redis-data:
+networks:
+  iris-net:
